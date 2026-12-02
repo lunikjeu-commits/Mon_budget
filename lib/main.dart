@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String kAppName = 'Mon budget';
-const String kVersion = '2.1.0';
+const String kVersion = '2.2.0';
 const String kCreator = 'lunikapp';
 
 // ═════════════════════════ Palette ═════════════════════════
@@ -149,24 +149,43 @@ class Income {
     required this.name,
     required this.amount,
     this.month,
+    this.day = 0,
   });
   final String id;
   String name;
   double amount;
 
-  /// null = chaque mois ; sinon "AAAA-MM" = ce mois uniquement.
+  /// null = revenu fixe, compté chaque mois ; sinon "AAAA-MM" = reçu une seule fois ce mois-là.
   String? month;
+
+  /// Jour de réception d'un revenu ponctuel (0 = non précisé).
+  int day;
 
   bool appliesTo(String key) => month == null || month == key;
 
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'name': name, 'amount': amount, 'month': month};
+  DateTime? get date {
+    final m = month;
+    if (m == null) return null;
+    var d = day > 0 ? day : 1;
+    final max = _daysInMonth(m);
+    if (d > max) d = max;
+    return DateTime(_keyYear(m), _keyMonth(m), d);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'amount': amount,
+        'month': month,
+        'day': day,
+      };
 
   factory Income.fromJson(Map<String, dynamic> j) => Income(
         id: j['id'] as String,
         name: j['name'] as String,
         amount: (j['amount'] as num).toDouble(),
         month: j['month'] as String?,
+        day: ((j['day'] ?? 0) as num).toInt(),
       );
 }
 
@@ -198,9 +217,12 @@ class Charge {
 const List<String> _varCategories = [
   'Courses',
   'Carburant',
-  'Restaurants & sorties',
+  'Restauration',
+  'Plaisir',
   'Santé',
-  'Loisirs',
+  'Assurance',
+  'Auto',
+  'Factures',
   'Autres frais',
 ];
 
@@ -208,17 +230,23 @@ const List<Color> _varPalette = [
   Color(0xFF16A34A),
   Color(0xFFEA580C),
   Color(0xFFDB2777),
-  Color(0xFF0891B2),
   Color(0xFF7C3AED),
-  Color(0xFF64748B),
+  Color(0xFF0891B2),
+  Color(0xFF0D9488),
+  Color(0xFFB45309),
+  Color(0xFFCA8A04),
+  Color(0xFF94A3B8),
 ];
 
 IconData _varIcon(String c) {
   if (c == 'Courses') return Icons.shopping_cart_outlined;
   if (c == 'Carburant') return Icons.local_gas_station_outlined;
-  if (c == 'Restaurants & sorties') return Icons.restaurant_outlined;
+  if (c == 'Restauration') return Icons.restaurant_outlined;
+  if (c == 'Plaisir') return Icons.celebration_outlined;
   if (c == 'Santé') return Icons.medical_services_outlined;
-  if (c == 'Loisirs') return Icons.sports_esports_outlined;
+  if (c == 'Assurance') return Icons.shield_outlined;
+  if (c == 'Auto') return Icons.directions_car_outlined;
+  if (c == 'Factures') return Icons.receipt_long_outlined;
   return Icons.more_horiz;
 }
 
@@ -226,6 +254,157 @@ Color _varColor(String c) {
   final i = _varCategories.indexOf(c);
   return _varPalette[i < 0 ? _varPalette.length - 1 : i];
 }
+
+/// Anciens noms de catégories → nouveaux noms.
+String _normalizeCat(String c) {
+  if (_varCategories.contains(c)) return c;
+  if (c == 'Restaurants & sorties') return 'Restauration';
+  if (c == 'Loisirs') return 'Plaisir';
+  if (c == 'Auto (entretien)') return 'Auto';
+  return 'Autres frais';
+}
+
+/// Listes de choix proposées pour chaque catégorie (Carburant : pas de liste).
+const Map<String, List<String>> _varOptions = {
+  'Courses': [
+    'Leclerc',
+    'Carrefour',
+    'Intermarché',
+    'Auchan',
+    'Lidl',
+    'Aldi',
+    'Super U',
+    'Casino / Monoprix',
+    'Boulangerie',
+    'Boucherie / charcuterie',
+    'Marché / primeur',
+    'Drive',
+    'Épicerie',
+    'Hygiène / entretien',
+  ],
+  'Restauration': [
+    "McDonald's",
+    'Burger King',
+    'KFC',
+    'Quick',
+    'Subway',
+    'Snack / sandwicherie',
+    'Kebab',
+    'Pizzeria',
+    'Restaurant chinois / asiatique',
+    'Grillade / steakhouse',
+    'Restaurant',
+    'Brasserie',
+    'Plat à emporter',
+    'Livraison (Uber Eats, Deliveroo…)',
+    'Boulangerie / viennoiserie',
+    'Bar / café',
+  ],
+  'Plaisir': [
+    'Shopping',
+    'Animaux',
+    'Cinéma',
+    'Concert / spectacle',
+    'Jeux vidéo',
+    'Sport / salle',
+    'Sortie / loisirs',
+    'Voyage / week-end',
+    'Coiffeur / beauté',
+    'Cadeau',
+    'Culture / livres',
+  ],
+  'Santé': [
+    'Médecin',
+    'Pharmacie',
+    'Dentiste',
+    'Opticien / lunettes',
+    'Kiné / ostéo',
+    'Analyses / radio',
+    'Hôpital',
+    'Autre frais de santé',
+  ],
+  'Assurance': [
+    'Assurance auto',
+    'Assurance habitation',
+    'Assurance santé',
+    'Mutuelle',
+    'Assurance vie',
+    'Assurance scolaire',
+    'Assurance moto',
+    'Assurance emprunteur',
+    'Assurance téléphone',
+    'Protection juridique',
+    'Responsabilité civile',
+    'Assurance animaux',
+    'Assurance voyage',
+    'Autre assurance',
+  ],
+  'Auto': [
+    'Vidange',
+    'Pneus',
+    'Plaquettes de frein',
+    'Disques de frein',
+    'Kit d’embrayage',
+    'Kit de distribution',
+    'Balais d’essuie-glace',
+    'Batterie',
+    'Filtres',
+    'Parallélisme',
+    'Équilibrage',
+    'Contrôle technique',
+    'Révision complète',
+    'Amortisseurs',
+    'Climatisation',
+    'Échappement',
+    'Éclairage / ampoules',
+    'Réparation carrosserie',
+    'Pièces / accessoires',
+    'Lavage',
+  ],
+  'Factures': [
+    'Électricité',
+    'Eau',
+    'Gaz',
+    'Internet / box',
+    'Téléphone / forfait mobile',
+    'Abonnement (streaming, salle…)',
+    'Chauffage / fioul',
+    'Impôts / taxes',
+    'Cantine / école',
+    'Autre facture',
+  ],
+  'Autres frais': [
+    'Bricolage',
+    'Jardinage',
+    'Maison / déco',
+    'Électroménager',
+    'Vêtements',
+    'Cadeau',
+    'Enfants / école',
+    'Administratif',
+    'Divers',
+  ],
+};
+
+/// Sources de revenus proposées dans la liste.
+const List<String> _incomeOptions = [
+  'Salaire',
+  'Prime',
+  'Heures supplémentaires',
+  'Job / mission',
+  'Intérim',
+  'CAF (allocations)',
+  'RSA',
+  'Prime d’activité',
+  'ARE (France Travail / Pôle emploi)',
+  'Indemnités journalières',
+  'Retraite',
+  'Pension alimentaire',
+  'Remboursement',
+  'Vente (Leboncoin, Vinted…)',
+  'Loyer perçu',
+  'Cadeau / don',
+];
 
 class VarExpense {
   VarExpense({
@@ -258,7 +437,7 @@ class VarExpense {
     return VarExpense(
       id: j['id'] as String,
       date: (j['date'] ?? _dayKey(DateTime.now())) as String,
-      category: _varCategories.contains(cat) ? cat : 'Autres frais',
+      category: _normalizeCat(cat),
       amount: (j['amount'] as num).toDouble(),
       note: (j['note'] ?? '') as String,
     );
@@ -409,13 +588,19 @@ class Snapshot {
     required this.income,
     required this.charges,
     required this.saved,
+    this.incomeRec = 0,
     this.variable = 0,
     this.credits = 0,
     this.incomeItems,
     this.chargeItems,
     this.creditItems,
   });
+
+  /// Total des revenus du mois (fixes + ponctuels).
   final double income;
+
+  /// Part des revenus fixes (le reste vient des revenus ponctuels datés).
+  final double incomeRec;
   final double charges;
   final double variable;
   final double credits;
@@ -427,10 +612,14 @@ class Snapshot {
   final List<SnapItem>? creditItems;
 
   double get outflow => charges + variable + credits;
+
+  /// Solde du mois (sans le report du mois précédent).
   double get balance => income - outflow - saved;
 
-  Snapshot copyWith({double? variable, double? saved}) => Snapshot(
-        income: income,
+  Snapshot copyWith({double? income, double? variable, double? saved}) =>
+      Snapshot(
+        income: income ?? this.income,
+        incomeRec: incomeRec,
         charges: charges,
         variable: variable ?? this.variable,
         credits: credits,
@@ -563,6 +752,8 @@ class BudgetStore extends ChangeNotifier {
   final List<Credit> credits = [];
   final List<Livret> livrets = [];
   final Map<String, Snapshot> snapshots = {};
+  final Map<String, double> carryOverrides = {};
+  String? carryStart;
   ThemeMode themeMode = ThemeMode.system;
   String? pinHash;
   int reminderDay = 0;
@@ -583,7 +774,9 @@ class BudgetStore extends ChangeNotifier {
         // Données illisibles : on repart de zéro.
       }
     }
+    store._ensureCarryStart();
     store._rollover();
+    store._save();
     return store;
   }
 
@@ -621,8 +814,21 @@ class BudgetStore extends ChangeNotifier {
     final rawSnaps = (j['snapshots'] ?? <String, dynamic>{}) as Map;
     rawSnaps.forEach((k, v) {
       final m = v as Map;
+      final total = (m['income'] as num).toDouble();
+      double rec;
+      if (m['incomeRec'] != null) {
+        rec = (m['incomeRec'] as num).toDouble();
+      } else {
+        var one = 0.0;
+        for (final i in newIncomes) {
+          if (i.month == k) one += i.amount;
+        }
+        rec = total - one;
+        if (rec < 0) rec = 0;
+      }
       newSnaps[k as String] = Snapshot(
-        income: (m['income'] as num).toDouble(),
+        income: total,
+        incomeRec: rec,
         charges: (m['charges'] as num).toDouble(),
         saved: (m['saved'] as num).toDouble(),
         variable: ((m['variable'] ?? 0) as num).toDouble(),
@@ -651,10 +857,18 @@ class BudgetStore extends ChangeNotifier {
     snapshots
       ..clear()
       ..addAll(newSnaps);
+    carryStart = j['carryStart'] as String?;
+    carryOverrides.clear();
+    final rawCarry = (j['carryOverrides'] ?? <String, dynamic>{}) as Map;
+    rawCarry.forEach((k, v) {
+      carryOverrides[k as String] = (v as num).toDouble();
+    });
   }
 
   Map<String, dynamic> _data() => {
-        'version': 3,
+        'version': 4,
+        'carryStart': carryStart,
+        'carryOverrides': carryOverrides,
         'incomes': incomes.map((e) => e.toJson()).toList(),
         'charges': charges.map((e) => e.toJson()).toList(),
         'variables': variables.map((e) => e.toJson()).toList(),
@@ -662,6 +876,7 @@ class BudgetStore extends ChangeNotifier {
         'livrets': livrets.map((e) => e.toJson()).toList(),
         'snapshots': snapshots.map((k, v) => MapEntry(k, {
               'income': v.income,
+              'incomeRec': v.incomeRec,
               'charges': v.charges,
               'variable': v.variable,
               'credits': v.credits,
@@ -684,53 +899,90 @@ class BudgetStore extends ChangeNotifier {
     );
   }
 
-  void _rollover() {
+  /// Au premier lancement de cette version, le report démarre au dernier mois
+  /// déjà enregistré : son solde est reporté sur le mois en cours.
+  void _ensureCarryStart() {
+    if (carryStart != null) return;
     final now = _nowKey();
-    incomes.removeWhere((i) => i.month != null && i.month!.compareTo(now) < 0);
+    String? latest;
+    for (final k in snapshots.keys) {
+      if (k.compareTo(now) < 0 && (latest == null || k.compareTo(latest) > 0)) {
+        latest = k;
+      }
+    }
+    carryStart = latest ?? now;
+  }
+
+  void _rollover() {
+    _fillGaps();
     _updateSnapshot();
+  }
+
+  /// Crée les mois sautés (application non ouverte) à partir des éléments fixes.
+  void _fillGaps() {
+    final now = _nowKey();
+    String? last;
+    for (final k in snapshots.keys) {
+      if (k.compareTo(now) < 0 && (last == null || k.compareTo(last) > 0)) {
+        last = k;
+      }
+    }
+    if (last == null) return;
+    var m = _addMonths(last, 1);
+    while (m.compareTo(now) < 0) {
+      if (!snapshots.containsKey(m)) snapshots[m] = _buildSnapshot(m);
+      m = _addMonths(m, 1);
+    }
+  }
+
+  Snapshot _buildSnapshot(String key) {
+    final rec = incomeRecThisMonth;
+    return Snapshot(
+      income: rec + oneTimeIncomeOf(key),
+      incomeRec: rec,
+      charges: totalCharges,
+      variable: variableTotalOf(key),
+      credits: creditsDueIn(key),
+      saved: depositsTotalOf(key),
+      incomeItems: [
+        for (final i in incomes)
+          if (i.month == null) SnapItem(i.name, i.amount),
+      ],
+      chargeItems: [
+        for (final c in sortedCharges)
+          SnapItem(c.day > 0 ? '${c.name} (le ${c.day})' : c.name, c.amount),
+      ],
+      creditItems: [
+        for (final c in credits)
+          if (c.dueIn(key))
+            SnapItem('${c.name} · mensualité ${c.indexIn(key)}/${c.months}',
+                c.monthly),
+      ],
+    );
   }
 
   void _updateSnapshot() {
     final key = _nowKey();
-    final inc = incomeThisMonth;
-    final ch = totalCharges;
-    final va = variableThisMonth;
-    final cr = creditsThisMonth;
-    final sv = depositsThisMonth;
-    if (inc == 0 && ch == 0 && va == 0 && cr == 0 && sv == 0) {
+    final s = _buildSnapshot(key);
+    if (s.income == 0 &&
+        s.charges == 0 &&
+        s.variable == 0 &&
+        s.credits == 0 &&
+        s.saved == 0) {
       snapshots.remove(key);
     } else {
-      snapshots[key] = Snapshot(
-        income: inc,
-        charges: ch,
-        variable: va,
-        credits: cr,
-        saved: sv,
-        incomeItems: [
-          for (final i in incomesThisMonth) SnapItem(i.name, i.amount),
-        ],
-        chargeItems: [
-          for (final c in sortedCharges)
-            SnapItem(c.day > 0 ? '${c.name} (le ${c.day})' : c.name, c.amount),
-        ],
-        creditItems: [
-          for (final c in credits)
-            if (c.dueIn(key))
-              SnapItem(
-                  '${c.name} · mensualité ${c.indexIn(key)}/${c.months}',
-                  c.monthly),
-        ],
-      );
+      snapshots[key] = s;
     }
   }
 
-  /// Met à jour les totaux d'un mois passé après la correction d'une
-  /// dépense ou d'un versement de ce mois-là.
+  /// Met à jour les totaux d'un mois passé après l'ajout ou la correction
+  /// d'un revenu, d'une dépense ou d'un versement de ce mois-là.
   void _refreshMonth(String month) {
     if (month == _nowKey()) return;
     final s = snapshots[month];
     if (s == null) return;
     snapshots[month] = s.copyWith(
+      income: s.incomeRec + oneTimeIncomeOf(month),
       variable: variableTotalOf(month),
       saved: depositsTotalOf(month),
     );
@@ -755,8 +1007,44 @@ class BudgetStore extends ChangeNotifier {
     return incomes.where((i) => i.appliesTo(k)).toList();
   }
 
-  double get incomeThisMonth =>
-      incomesThisMonth.fold(0.0, (s, i) => s + i.amount);
+  double get incomeRecThisMonth =>
+      incomes.where((i) => i.month == null).fold(0.0, (s, i) => s + i.amount);
+
+  double oneTimeIncomeOf(String month) => incomes
+      .where((i) => i.month == month)
+      .fold(0.0, (s, i) => s + i.amount);
+
+  List<Income> oneTimeIncomesOf(String month) {
+    final list = incomes.where((i) => i.month == month).toList();
+    list.sort((a, b) => a.day.compareTo(b.day));
+    return list;
+  }
+
+  double get incomeThisMonth => incomeRecThisMonth + oneTimeIncomeOf(_nowKey());
+
+  /// Revenus affichés : fixes, reçus ce mois-ci et reçus il y a moins de 40 jours.
+  List<Income> get incomesVisible {
+    final now = _nowKey();
+    final t = DateTime.now();
+    final today = DateTime.utc(t.year, t.month, t.day);
+    final list = incomes.where((i) {
+      if (i.month == null || i.month == now) return true;
+      final d = i.date;
+      if (d == null) return false;
+      final diff =
+          today.difference(DateTime.utc(d.year, d.month, d.day)).inDays;
+      return diff >= 0 && diff <= 40;
+    }).toList();
+    list.sort((a, b) {
+      if (a.month == null && b.month != null) return -1;
+      if (a.month != null && b.month == null) return 1;
+      final da = a.date;
+      final db = b.date;
+      if (da == null || db == null) return a.name.compareTo(b.name);
+      return db.compareTo(da);
+    });
+    return list;
+  }
 
   double get totalCharges => charges.fold(0.0, (s, c) => s + c.amount);
 
@@ -885,8 +1173,45 @@ class BudgetStore extends ChangeNotifier {
   double get outflowThisMonth =>
       totalCharges + variableThisMonth + creditsThisMonth + depositsThisMonth;
 
-  /// Solde disponible = revenus − charges fixes − dépenses variables − crédits − épargne versée.
-  double get balance => incomeThisMonth - outflowThisMonth;
+  /// Solde du mois (sans le report).
+  double get netThisMonth => incomeThisMonth - outflowThisMonth;
+
+  double get carryInThisMonth => carryInOf(_nowKey());
+
+  bool get hasCarryOverride => carryOverrides.containsKey(_nowKey());
+
+  /// Solde disponible = report du mois précédent + revenus − toutes les sorties du mois.
+  double get balance => carryInThisMonth + netThisMonth;
+
+  /// Report : solde restant du mois précédent, repris à l'ouverture d'un mois.
+  double carryInOf(String month) {
+    final o = carryOverrides[month];
+    if (o != null) return o;
+    final start = carryStart;
+    if (start != null && month.compareTo(start) <= 0) return 0;
+    String? prevKey;
+    for (final k in snapshots.keys) {
+      if (k.compareTo(month) < 0 &&
+          (prevKey == null || k.compareTo(prevKey) > 0)) {
+        prevKey = k;
+      }
+    }
+    if (prevKey == null) return 0;
+    if (start != null && prevKey.compareTo(start) < 0) return 0;
+    return closingOf(prevKey);
+  }
+
+  /// Solde de fin de mois = report + revenus − sorties du mois.
+  double closingOf(String month) {
+    final s = snapshots[month];
+    return carryInOf(month) + (s == null ? 0.0 : s.balance);
+  }
+
+  List<String> monthsWithData() {
+    final set = <String>{_nowKey(), ...snapshots.keys};
+    final list = set.toList()..sort();
+    return list;
+  }
 
   int get pendingPaymentsCount => livrets
       .where((l) => !l.validatedThisMonth && !l.goalReached && l.nextPayment > 0)
@@ -929,6 +1254,15 @@ class BudgetStore extends ChangeNotifier {
     _changed();
   }
 
+  void setCarryOverride(String month, double? v) {
+    if (v == null) {
+      carryOverrides.remove(month);
+    } else {
+      carryOverrides[month] = v;
+    }
+    _changed();
+  }
+
   // ───── Sauvegarde ─────
 
   String exportBackup() =>
@@ -943,6 +1277,7 @@ class BudgetStore extends ChangeNotifier {
       if (j['reminderDay'] != null) {
         reminderDay = (j['reminderDay'] as num).toInt();
       }
+      _ensureCarryStart();
       _rollover();
       _changed();
       return true;
@@ -953,20 +1288,29 @@ class BudgetStore extends ChangeNotifier {
 
   // ───── Revenus ─────
 
-  void addIncome(String name, double amount, String? month) {
-    incomes.add(Income(id: _newId(), name: name, amount: amount, month: month));
+  void addIncome(String name, double amount, String? month, int day) {
+    incomes.add(
+        Income(id: _newId(), name: name, amount: amount, month: month, day: day));
+    if (month != null) _refreshMonth(month);
     _changed();
   }
 
-  void updateIncome(Income i, String name, double amount, String? month) {
+  void updateIncome(
+      Income i, String name, double amount, String? month, int day) {
+    final old = i.month;
     i.name = name;
     i.amount = amount;
     i.month = month;
+    i.day = day;
+    if (old != null) _refreshMonth(old);
+    if (month != null) _refreshMonth(month);
     _changed();
   }
 
   void deleteIncome(Income i) {
+    final old = i.month;
     incomes.remove(i);
+    if (old != null) _refreshMonth(old);
     _changed();
   }
 
@@ -998,6 +1342,7 @@ class BudgetStore extends ChangeNotifier {
         category: category,
         amount: amount,
         note: note));
+    _refreshMonth(date.length >= 7 ? date.substring(0, 7) : _nowKey());
     _changed();
   }
 
@@ -1901,6 +2246,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
+  String? _varMonth;
 
   BudgetStore get store => widget.store;
 
@@ -1919,9 +2265,14 @@ class _HomePageState extends State<HomePage> {
                 store: store, onOpenLivrets: () => setState(() => _tab = 3));
             break;
           case 1:
-            body = _VariablesTab(store: store);
+            body = _VariablesTab(
+              store: store,
+              month: _varMonth ?? _nowKey(),
+              onMonth: (m) => setState(() => _varMonth = m),
+            );
             fab = FloatingActionButton.extended(
-              onPressed: () => _sheet(context, VarForm(store: store)),
+              onPressed: () =>
+                  _sheet(context, VarForm(store: store, month: _varMonth)),
               icon: const Icon(Icons.add),
               label: const Text('Nouvelle dépense'),
             );
@@ -2002,34 +2353,158 @@ class _HomePageState extends State<HomePage> {
 
 // ═════════════════════════ Synthèse : solde disponible ═════════════════════════
 
+class _CarryResult {
+  const _CarryResult.amount(double v)
+      : value = v,
+        reset = false;
+  const _CarryResult.auto()
+      : value = null,
+        reset = true;
+  final double? value;
+  final bool reset;
+}
+
+class _CarryDialog extends StatefulWidget {
+  const _CarryDialog({required this.initial, required this.hasOverride});
+  final double initial;
+  final bool hasOverride;
+
+  @override
+  State<_CarryDialog> createState() => _CarryDialogState();
+}
+
+class _CarryDialogState extends State<_CarryDialog> {
+  late final TextEditingController _c;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = TextEditingController(
+        text: widget.initial.abs() < 0.005 ? '' : _num(widget.initial));
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _ok() {
+    final t = _c.text.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.');
+    final v = t.isEmpty ? 0.0 : double.tryParse(t);
+    if (v == null) {
+      setState(() => _error = 'Montant invalide');
+      return;
+    }
+    Navigator.pop(context, _CarryResult.amount(v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('Report du mois précédent'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Argent qui reste du mois précédent. Le montant peut être négatif. Par défaut, il est calculé automatiquement.',
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium
+                ?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _c,
+            autofocus: true,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true, signed: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.,\s-]')),
+            ],
+            decoration: InputDecoration(
+                labelText: 'Report', suffixText: '€', errorText: _error),
+            onSubmitted: (_) => _ok(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Annuler')),
+        if (widget.hasOverride)
+          TextButton(
+              onPressed: () => Navigator.pop(context, const _CarryResult.auto()),
+              child: const Text('Calcul auto')),
+        FilledButton(onPressed: _ok, child: const Text('Valider')),
+      ],
+    );
+  }
+}
+
 class _BalanceHero extends StatelessWidget {
   const _BalanceHero({required this.store});
   final BudgetStore store;
+
+  Future<void> _editCarry(BuildContext context) async {
+    final res = await showDialog<_CarryResult>(
+      context: context,
+      builder: (_) => _CarryDialog(
+          initial: store.carryInThisMonth, hasOverride: store.hasCarryOverride),
+    );
+    if (res == null) return;
+    store.setCarryOverride(_nowKey(), res.reset ? null : res.value);
+  }
 
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
     final balance = store.balance;
+    final carry = store.carryInThisMonth;
     final negative = balance < -0.004;
+    final waiting = negative && store.incomeThisMonth <= 0.004;
+    final alarm = negative && !waiting;
     final now = DateTime.now();
     final daysLeft = DateTime(now.year, now.month + 1, 0).day - now.day + 1;
     final disposable = balance - store.plannedSavings;
     final white70 = Colors.white.withAlpha(185);
 
-    Widget stat(String label, String value) => Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: tt.bodySmall?.copyWith(color: white70)),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(value,
-                    style: _tnum(tt.titleMedium).copyWith(
-                        color: Colors.white, fontWeight: FontWeight.w700)),
+    Widget stat(String label, String value, {VoidCallback? onTap}) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(label,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.bodySmall?.copyWith(color: white70)),
+                      ),
+                      if (onTap != null) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.edit_outlined, size: 12, color: white70),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(value,
+                        style: _tnum(tt.titleSmall).copyWith(
+                            color: Colors.white, fontWeight: FontWeight.w700)),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         );
 
@@ -2038,7 +2513,7 @@ class _BalanceHero extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: negative
+          colors: alarm
               ? const [Color(0xFF7F1D1D), Color(0xFFB91C1C)]
               : const [Color(0xFF0B2A4A), Color(0xFF1D5C9E)],
         ),
@@ -2075,9 +2550,13 @@ class _BalanceHero extends StatelessWidget {
           ),
           const SizedBox(height: 18),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              stat('Revenus du mois', _eur(store.incomeThisMonth)),
-              stat('Sorties du mois', _eur(store.outflowThisMonth)),
+              stat('Report', _eur(carry), onTap: () => _editCarry(context)),
+              const SizedBox(width: 8),
+              stat('Revenus', _eur(store.incomeThisMonth)),
+              const SizedBox(width: 8),
+              stat('Sorties', _eur(store.outflowThisMonth)),
             ],
           ),
           if (!negative && disposable > 0.004) ...[
@@ -2103,7 +2582,20 @@ class _BalanceHero extends StatelessWidget {
               ),
             ),
           ],
-          if (negative) ...[
+          if (waiting) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(Icons.hourglass_top_outlined, size: 18, color: white70),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('En attente de vos revenus du mois.',
+                      style: tt.bodyMedium?.copyWith(color: white70)),
+                ),
+              ],
+            ),
+          ],
+          if (alarm) ...[
             const SizedBox(height: 14),
             Row(
               children: [
@@ -2111,7 +2603,7 @@ class _BalanceHero extends StatelessWidget {
                     color: Colors.white, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Vos sorties dépassent vos revenus.',
+                  child: Text('Vos sorties dépassent vos revenus et votre report.',
                       style: tt.bodyMedium?.copyWith(color: Colors.white)),
                 ),
               ],
@@ -2130,6 +2622,7 @@ class _RepartitionCard extends StatelessWidget {
     required this.variable,
     required this.credits,
     required this.saved,
+    this.carry = 0,
     this.title = 'Répartition du mois',
   });
   final double income;
@@ -2137,6 +2630,7 @@ class _RepartitionCard extends StatelessWidget {
   final double variable;
   final double credits;
   final double saved;
+  final double carry;
   final String title;
 
   @override
@@ -2144,8 +2638,10 @@ class _RepartitionCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final outflow = fixed + variable + credits + saved;
-    final balance = income - outflow;
-    final base = income > outflow ? income : outflow;
+    final resources = income + carry;
+    final balance = resources - outflow;
+    final base = resources > outflow ? resources : outflow;
+    final pb = resources > 0 ? resources : income;
 
     final segs = <_Seg>[
       _Seg(_cFixed, 'Charges fixes', fixed),
@@ -2170,6 +2666,11 @@ class _RepartitionCard extends StatelessWidget {
             else ...[
               _stackedBar(segs, base),
               const SizedBox(height: 12),
+              if (carry.abs() > 0.004)
+                _LegendRow(
+                    color: cs.outline,
+                    label: 'Report du mois précédent',
+                    value: _eur(carry)),
               _LegendRow(
                   color: _cIncome,
                   label: 'Revenus',
@@ -2180,28 +2681,28 @@ class _RepartitionCard extends StatelessWidget {
                   color: _cFixed,
                   label: 'Charges fixes',
                   value: _eur(fixed),
-                  percent: _pct(fixed, income)),
+                  percent: _pct(fixed, pb)),
               _LegendRow(
                   color: _cVar,
                   label: 'Dépenses variables',
                   value: _eur(variable),
-                  percent: _pct(variable, income)),
+                  percent: _pct(variable, pb)),
               _LegendRow(
                   color: _cCredit,
                   label: 'Crédits',
                   value: _eur(credits),
-                  percent: _pct(credits, income)),
+                  percent: _pct(credits, pb)),
               _LegendRow(
                   color: _cSave,
                   label: 'Épargne versée',
                   value: _eur(saved),
-                  percent: _pct(saved, income)),
+                  percent: _pct(saved, pb)),
               const Divider(height: 8),
               _LegendRow(
                   color: balance < -0.004 ? _cOut : cs.primary,
                   label: 'Solde disponible',
                   value: _eur(balance),
-                  percent: _pct(balance, income),
+                  percent: _pct(balance, pb),
                   bold: true),
             ],
           ],
@@ -2255,7 +2756,7 @@ class _BudgetTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final incomes = store.incomesThisMonth;
+    final incomes = store.incomesVisible;
     final charges = store.sortedCharges;
 
     return ListView(
@@ -2288,13 +2789,14 @@ class _BudgetTab extends StatelessWidget {
           variable: store.variableThisMonth,
           credits: store.creditsThisMonth,
           saved: store.depositsThisMonth,
+          carry: store.carryInThisMonth,
         ),
         const SizedBox(height: 28),
 
         // ───── Revenus ─────
         _SectionHeader(
           title: 'Revenus',
-          subtitle: 'Total ce mois-ci : ${_eur(store.incomeThisMonth)}',
+          subtitle: 'Revenus du mois : ${_eur(store.incomeThisMonth)}',
           actionLabel: 'Ajouter',
           onAction: () => _sheet(context, _IncomeForm(store: store)),
         ),
@@ -2312,7 +2814,7 @@ class _BudgetTab extends StatelessWidget {
                   icon: Icons.trending_up,
                   color: _cIncome,
                   title: i.name,
-                  subtitle: i.month == null ? 'Chaque mois' : 'Ce mois-ci seulement',
+                  subtitle: _incomeSubtitle(i),
                   amount: _eur(i.amount),
                   onTap: () =>
                       _sheet(context, _IncomeForm(store: store, income: i)),
@@ -2320,6 +2822,13 @@ class _BudgetTab extends StatelessWidget {
                 ),
             ],
           ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+          child: Text(
+            'Un revenu reçu reste affiché pendant 40 jours. Il est compté dans son mois de réception et ce qui reste est reporté automatiquement sur le mois suivant.',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ),
         const SizedBox(height: 28),
 
         // ───── Charges fixes ─────
@@ -2366,20 +2875,30 @@ class _BudgetTab extends StatelessWidget {
 // ═════════════════════════ Onglet Dépenses variables ═════════════════════════
 
 class _VariablesTab extends StatelessWidget {
-  const _VariablesTab({required this.store});
+  const _VariablesTab({
+    required this.store,
+    required this.month,
+    required this.onMonth,
+  });
   final BudgetStore store;
+  final String month;
+  final void Function(String month) onMonth;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final list = store.variablesThisMonth;
-    final total = store.variableThisMonth;
-    final byCat = store.variableByCategory(_nowKey());
+    final months = store.monthsWithData();
+    final idx = months.indexOf(month);
+    final earlier = idx > 0 ? months[idx - 1] : null;
+    final later = (idx >= 0 && idx < months.length - 1) ? months[idx + 1] : null;
+    final isCurrent = month == _nowKey();
+    final list = store.variablesOf(month);
+    final total = store.variableTotalOf(month);
+    final byCat = store.variableByCategory(month);
     final cats = byCat.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    // Regroupement par jour
     final days = <String, List<VarExpense>>{};
     for (final v in list) {
       days.putIfAbsent(v.date, () => []).add(v);
@@ -2393,11 +2912,41 @@ class _VariablesTab extends StatelessWidget {
         const SizedBox(height: 12),
         Card(
           child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Mois précédent',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: earlier == null ? null : () => onMonth(earlier),
+                ),
+                Expanded(
+                  child: Text(
+                    isCurrent
+                        ? '${_monthLabel(month)} (en cours)'
+                        : _monthLabel(month),
+                    textAlign: TextAlign.center,
+                    style:
+                        tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Mois suivant',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: later == null ? null : () => onMonth(later),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Dépenses variables · ${_monthLabelLower(_nowKey())}',
+                Text('Dépenses variables · ${_monthLabelLower(month)}',
                     style:
                         tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                 const SizedBox(height: 4),
@@ -2438,8 +2987,8 @@ class _VariablesTab extends StatelessWidget {
               ActionChip(
                 avatar: Icon(_varIcon(c), size: 18, color: _varColor(c)),
                 label: Text(c),
-                onPressed: () =>
-                    _sheet(context, VarForm(store: store, category: c)),
+                onPressed: () => _sheet(
+                    context, VarForm(store: store, category: c, month: month)),
               ),
           ],
         ),
@@ -2448,7 +2997,7 @@ class _VariablesTab extends StatelessWidget {
           const _EmptyCard(
             icon: Icons.shopping_cart_outlined,
             text:
-                'Aucune dépense ce mois-ci.\nNotez vos courses, carburant et autres frais.',
+                'Aucune dépense ce mois-ci.\nNotez vos courses, carburant, factures, assurances…',
           )
         else
           for (final k in dayKeys) ...[
@@ -2479,10 +3028,17 @@ class _VariablesTab extends StatelessWidget {
 }
 
 class VarForm extends StatefulWidget {
-  const VarForm({super.key, required this.store, this.expense, this.category});
+  const VarForm({
+    super.key,
+    required this.store,
+    this.expense,
+    this.category,
+    this.month,
+  });
   final BudgetStore store;
   final VarExpense? expense;
   final String? category;
+  final String? month;
 
   @override
   State<VarForm> createState() => _VarFormState();
@@ -2507,8 +3063,8 @@ class _VarFormState extends State<VarForm> {
       _month = e.month;
       _day = e.date.length >= 10 ? (int.tryParse(e.date.substring(8, 10)) ?? 1) : 1;
     } else {
-      _month = _nowKey();
-      _day = DateTime.now().day;
+      _month = widget.month ?? _nowKey();
+      _day = _month == _nowKey() ? DateTime.now().day : 1;
     }
     final max = _daysInMonth(_month);
     if (_day > max) _day = max;
@@ -2540,6 +3096,7 @@ class _VarFormState extends State<VarForm> {
     final tt = Theme.of(context).textTheme;
     final isNew = widget.expense == null;
     final maxDay = _daysInMonth(_month);
+    final options = _varOptions[_category];
     return Padding(
       padding: EdgeInsets.fromLTRB(
           20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
@@ -2562,21 +3119,35 @@ class _VarFormState extends State<VarForm> {
                       avatar: Icon(_varIcon(c), size: 18, color: _varColor(c)),
                       label: Text(c),
                       selected: _category == c,
-                      onSelected: (_) => setState(() => _category = c),
+                      onSelected: (_) => setState(() {
+                        if (_category != c) {
+                          _category = c;
+                          _note.clear();
+                        }
+                      }),
                     ),
                 ],
               ),
-              _moneyField(_amount, 'Montant',
-                  required: true, autofocus: isNew),
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: TextFormField(
+              _moneyField(_amount, 'Montant', required: true, autofocus: isNew),
+              if (options != null)
+                _PickField(
+                  key: ValueKey('pick_$_category'),
                   controller: _note,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                      labelText: 'Note (facultatif, ex. Leclerc)'),
+                  label: 'Détail ($_category)',
+                  title: _category,
+                  options: options,
+                  helper: 'Touchez pour choisir dans la liste',
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: TextFormField(
+                    controller: _note,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                        labelText: 'Note (facultatif)'),
+                  ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: InputDecorator(
@@ -3707,7 +4278,7 @@ class _HistoryTabState extends State<_HistoryTab> {
     List<double> values;
     Color lineColor;
     if (_metric == 0) {
-      values = [for (final e in shown) e.value.balance];
+      values = [for (final e in shown) store.closingOf(e.key)];
       lineColor = _cIncome;
     } else if (_metric == 1) {
       values = [for (final e in shown) e.value.saved];
@@ -3813,7 +4384,7 @@ class _HistoryTabState extends State<_HistoryTab> {
                 const SizedBox(height: 6),
                 Text(
                   _metric == 0
-                      ? 'Solde de chaque mois (revenus moins toutes les sorties).'
+                      ? 'Solde disponible en fin de mois (report du mois précédent inclus).'
                       : _metric == 1
                           ? 'Épargne versée chaque mois.'
                           : 'Épargne versée cumulée depuis le début de l’historique.',
@@ -4182,6 +4753,8 @@ class _MonthCard extends StatelessWidget {
       ..sort((a, b) => b.value.compareTo(a.value));
     final rate = snap.income > 0 ? snap.saved / snap.income * 100 : null;
     final balColor = snap.balance < -0.004 ? cs.error : cs.primary;
+    final carry = store.carryInOf(monthKey);
+    final closing = store.closingOf(monthKey);
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -4199,6 +4772,7 @@ class _MonthCard extends StatelessWidget {
                 style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 2),
+              if (carry.abs() > 0.004) _kv(context, 'Report du mois précédent', _eur(carry)),
               _kvDelta(context, 'Revenus', snap.income, prev?.income,
                   higherIsGood: true),
               _kvDelta(context, 'Charges fixes', snap.charges, prev?.charges,
@@ -4217,6 +4791,8 @@ class _MonthCard extends StatelessWidget {
                   bold: true,
                   color: balColor,
                   asAmount: true),
+              _kv(context, 'Solde de fin de mois', _eur(closing),
+                  bold: true, color: closing < -0.004 ? cs.error : cs.primary),
               if (rate != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -4367,6 +4943,8 @@ class MonthDetailPage extends StatelessWidget {
         final rate = snap.income > 0 ? snap.saved / snap.income * 100 : null;
         final negative = snap.balance < -0.004;
         final white70 = Colors.white.withAlpha(185);
+        final carry = store.carryInOf(monthKey);
+        final closing = store.closingOf(monthKey);
 
         // Crédits du mois : détail conservé, sinon recalculé.
         final creditItems = snap.creditItems ??
@@ -4403,25 +4981,21 @@ class MonthDetailPage extends StatelessWidget {
                   style: tt.labelMedium
                       ?.copyWith(color: white70, letterSpacing: 1.2)),
               const SizedBox(height: 10),
-              Text('Solde du mois',
+              Text('Solde de fin de mois',
                   style: tt.titleMedium?.copyWith(color: white70)),
               const SizedBox(height: 4),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text(_eur(snap.balance),
+                child: Text(_eur(closing),
                     style: _tnum(tt.displaySmall).copyWith(
                         color: Colors.white, fontWeight: FontWeight.bold)),
               ),
-              if (prev != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  (snap.balance - prev.balance).abs() < 0.005
-                      ? 'Identique au mois précédent'
-                      : '${snap.balance - prev.balance > 0 ? '▲ +' : '▼ '}${_eur(snap.balance - prev.balance)} par rapport à ${_monthLabelLower(prevKey)}',
-                  style: _tnum(tt.bodyMedium).copyWith(color: white70),
-                ),
-              ],
+              const SizedBox(height: 8),
+              Text(
+                'Report ${_eur(carry)} · solde du mois ${_eur(snap.balance)}',
+                style: _tnum(tt.bodyMedium).copyWith(color: white70),
+              ),
               const SizedBox(height: 14),
               Row(
                 children: [
@@ -4461,6 +5035,8 @@ class MonthDetailPage extends StatelessWidget {
           hero,
           const SizedBox(height: 12),
           _block(context, 'Résumé', [
+            if (carry.abs() > 0.004)
+              _kv(context, 'Report du mois précédent', _eur(carry)),
             _kvDelta(context, 'Revenus', snap.income, prev?.income,
                 higherIsGood: true),
             _kvDelta(context, 'Charges fixes', snap.charges, prev?.charges,
@@ -4479,6 +5055,8 @@ class MonthDetailPage extends StatelessWidget {
                 bold: true,
                 color: negative ? cs.error : cs.primary,
                 asAmount: true),
+            _kv(context, 'Solde de fin de mois', _eur(closing),
+                bold: true, color: closing < -0.004 ? cs.error : cs.primary),
             if (rate != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -4499,6 +5077,7 @@ class MonthDetailPage extends StatelessWidget {
             variable: snap.variable,
             credits: snap.credits,
             saved: snap.saved,
+            carry: carry,
             title: 'Répartition du mois',
           ),
         ];
@@ -4545,14 +5124,23 @@ class MonthDetailPage extends StatelessWidget {
         content.add(_block(
           context,
           'Revenus',
-          snap.incomeItems == null
-              ? [_note(context, 'Détail non conservé pour ce mois (antérieur à la version 2.1).')]
-              : snap.incomeItems!.isEmpty
-                  ? [_note(context, 'Aucun revenu enregistré.')]
-                  : [
-                      for (final i in snap.incomeItems!)
-                        _itemRow(context, i.name, i.amount),
-                    ],
+          (() {
+            final rows = <Widget>[];
+            for (final i in snap.incomeItems ?? const <SnapItem>[]) {
+              rows.add(_itemRow(context, i.name, i.amount));
+            }
+            for (final i in store.oneTimeIncomesOf(monthKey)) {
+              rows.add(_itemRow(context, '${i.name} · ${_incomeSubtitle(i).toLowerCase()}', i.amount));
+            }
+            if (rows.isEmpty) {
+              rows.add(_note(
+                  context,
+                  snap.incomeItems == null
+                      ? 'Détail non conservé pour ce mois (antérieur à la version 2.1).'
+                      : 'Aucun revenu enregistré.'));
+            }
+            return rows;
+          })(),
         ));
 
         content.add(const SizedBox(height: 12));
@@ -4667,6 +5255,153 @@ class MonthDetailPage extends StatelessWidget {
 
 // ═════════════════════════ Formulaires ═════════════════════════
 
+String _incomeSubtitle(Income i) {
+  final m = i.month;
+  if (m == null) return 'Chaque mois';
+  final mName = _monthNames[_keyMonth(m) - 1].toLowerCase();
+  final when = i.day > 0 ? 'Reçu le ${i.day} $mName' : 'Reçu en $mName';
+  return m == _nowKey() ? when : '$when · compté dans $mName';
+}
+
+/// Champ de texte avec liste de choix (on peut aussi écrire soi-même).
+class _PickField extends StatefulWidget {
+  const _PickField({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.title,
+    required this.options,
+    this.helper,
+    this.validator,
+  });
+  final TextEditingController controller;
+  final String label;
+  final String title;
+  final List<String> options;
+  final String? helper;
+  final String? Function(String?)? validator;
+
+  @override
+  State<_PickField> createState() => _PickFieldState();
+}
+
+class _PickFieldState extends State<_PickField> {
+  final FocusNode _focus = FocusNode();
+  late bool _typing;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.controller.text.trim();
+    _typing = t.isNotEmpty && !widget.options.contains(t);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick() async {
+    FocusScope.of(context).unfocus();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _OptionsSheet(
+        title: widget.title,
+        options: widget.options,
+        current: widget.controller.text.trim(),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == _OptionsSheet.customKey) {
+      setState(() => _typing = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+      return;
+    }
+    setState(() {
+      widget.controller.text = choice;
+      _typing = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: TextFormField(
+        controller: widget.controller,
+        focusNode: _focus,
+        readOnly: !_typing,
+        textCapitalization: TextCapitalization.sentences,
+        onTap: _typing ? null : _pick,
+        decoration: InputDecoration(
+          labelText: widget.label,
+          helperText: widget.helper,
+          suffixIcon: IconButton(
+            tooltip: 'Choisir dans la liste',
+            icon: const Icon(Icons.arrow_drop_down_circle_outlined),
+            onPressed: _pick,
+          ),
+        ),
+        validator: widget.validator,
+      ),
+    );
+  }
+}
+
+class _OptionsSheet extends StatelessWidget {
+  const _OptionsSheet({
+    required this.title,
+    required this.options,
+    required this.current,
+  });
+  static const String customKey = '__custom__';
+  final String title;
+  final List<String> options;
+  final String current;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Text(title, style: tt.titleLarge),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final o in options)
+                ListTile(
+                  title: Text(o),
+                  trailing:
+                      o == current ? Icon(Icons.check, color: cs.primary) : null,
+                  onTap: () => Navigator.pop(context, o),
+                ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Saisir moi-même…'),
+                onTap: () => Navigator.pop(context, customKey),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _IncomeForm extends StatefulWidget {
   const _IncomeForm({required this.store, this.income});
   final BudgetStore store;
@@ -4680,14 +5415,21 @@ class _IncomeFormState extends State<_IncomeForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _name;
   late final TextEditingController _amount;
-  late bool _oneTime;
+  late bool _recurring;
+  late String _month;
+  late int _day;
 
   @override
   void initState() {
     super.initState();
-    _name = TextEditingController(text: widget.income?.name ?? '');
-    _amount = TextEditingController(text: _num(widget.income?.amount ?? 0));
-    _oneTime = widget.income?.month != null;
+    final i = widget.income;
+    _name = TextEditingController(text: i?.name ?? '');
+    _amount = TextEditingController(text: _num(i?.amount ?? 0));
+    _recurring = i != null && i.month == null;
+    _month = i?.month ?? _nowKey();
+    _day = (i != null && i.day > 0) ? i.day : DateTime.now().day;
+    final max = _daysInMonth(_month);
+    if (_day > max) _day = max;
   }
 
   @override
@@ -4701,19 +5443,25 @@ class _IncomeFormState extends State<_IncomeForm> {
     if (!_formKey.currentState!.validate()) return;
     final name = _name.text.trim();
     final amount = _parse(_amount.text);
+    final month = _recurring ? null : _month;
+    final day = _recurring ? 0 : _day;
     final i = widget.income;
     if (i == null) {
-      widget.store.addIncome(name, amount, _oneTime ? _nowKey() : null);
+      widget.store.addIncome(name, amount, month, day);
     } else {
-      widget.store.updateIncome(
-          i, name, amount, _oneTime ? (i.month ?? _nowKey()) : null);
+      widget.store.updateIncome(i, name, amount, month, day);
     }
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final now = _nowKey();
+    final monthOptions = <String>{now, _addMonths(now, -1), _month}.toList()
+      ..sort((a, b) => b.compareTo(a));
+    final maxDay = _daysInMonth(_month);
     return Padding(
       padding: EdgeInsets.fromLTRB(
           20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
@@ -4727,27 +5475,85 @@ class _IncomeFormState extends State<_IncomeForm> {
               Text(widget.income == null ? 'Nouveau revenu' : 'Modifier le revenu',
                   style: tt.titleLarge),
               const SizedBox(height: 16),
-              TextFormField(
+              _PickField(
                 controller: _name,
-                autofocus: widget.income == null,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                    labelText: 'Nom (ex. Salaire, Prime, CAF)'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Saisissez un nom' : null,
+                label: 'Source de revenu',
+                title: 'Source de revenu',
+                options: _incomeOptions,
+                helper: 'Touchez pour choisir dans la liste',
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Choisissez ou saisissez une source'
+                    : null,
               ),
               _moneyField(_amount, 'Montant',
                   required: true, last: true, onSubmit: _submit),
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Seulement ce mois-ci'),
-                subtitle: const Text('Sinon ce revenu est compté chaque mois.'),
-                value: _oneTime,
-                onChanged: (v) => setState(() => _oneTime = v),
+                title: const Text('Revenu fixe, chaque mois'),
+                subtitle: const Text(
+                    'Désactivé : reçu une seule fois (salaire, prime, CAF…)'),
+                value: _recurring,
+                onChanged: (v) => setState(() => _recurring = v),
               ),
-              const SizedBox(height: 12),
+              if (!_recurring) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: InputDecorator(
+                        decoration: const InputDecoration(labelText: 'Jour'),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int>(
+                            isExpanded: true,
+                            value: _day,
+                            items: [
+                              for (var d = 1; d <= maxDay; d++)
+                                DropdownMenuItem<int>(
+                                    value: d, child: Text('$d')),
+                            ],
+                            onChanged: (v) => setState(() => _day = v ?? _day),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 3,
+                      child: InputDecorator(
+                        decoration:
+                            const InputDecoration(labelText: 'Mois de réception'),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            isExpanded: true,
+                            value: _month,
+                            items: [
+                              for (final m in monthOptions)
+                                DropdownMenuItem<String>(
+                                    value: m, child: Text(_monthLabel(m))),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() {
+                                _month = v;
+                                final mx = _daysInMonth(v);
+                                if (_day > mx) _day = mx;
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Le revenu est compté dans son mois de réception. Ce qui reste en fin de mois est reporté sur le mois suivant.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ],
+              const SizedBox(height: 16),
               FilledButton(
                 onPressed: _submit,
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
@@ -5405,7 +6211,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
               minLines: 4,
               maxLines: 6,
               decoration: InputDecoration(
-                hintText: '{"version":3,…',
+                hintText: '{"version":4,…',
                 errorText: _error,
               ),
             ),

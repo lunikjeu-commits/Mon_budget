@@ -22,6 +22,14 @@ jobs:
           cd mon_budget
           cp $GITHUB_WORKSPACE/lib/main.dart lib/main.dart
           flutter pub add shared_preferences
+          sed -i 's/android:label="[^"]*"/android:label="Mon budget"/' android/app/src/main/AndroidManifest.xml
+          if [ -f $GITHUB_WORKSPACE/icon.png ] && [ -f $GITHUB_WORKSPACE/icon_fg.png ]; then
+            cp $GITHUB_WORKSPACE/icon.png icon.png
+            cp $GITHUB_WORKSPACE/icon_fg.png icon_fg.png
+            flutter pub add dev:flutter_launcher_icons
+            printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "icon.png"\n  adaptive_icon_background: "#0B2A4A"\n  adaptive_icon_foreground: "icon_fg.png"\n' > flutter_launcher_icons.yaml
+            dart run flutter_launcher_icons -f flutter_launcher_icons.yaml || echo "Icône ignorée"
+          fi
           flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:

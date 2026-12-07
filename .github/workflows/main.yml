@@ -31,7 +31,22 @@ jobs:
             dart run flutter_launcher_icons -f flutter_launcher_icons.yaml || echo "Icône ignorée"
           fi
           flutter build apk --release
+      - name: Signer l'application
+        env:
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          APK=/tmp/app/mon_budget/build/app/outputs/flutter-apk/app-release.apk
+          if [ -n "$KEY_PASS" ] && [ -f "$GITHUB_WORKSPACE/lunikapp.p12.enc" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -md sha256 -in "$GITHUB_WORKSPACE/lunikapp.p12.enc" -out /tmp/lunikapp.p12 -pass env:KEY_PASS
+            BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+            "$ANDROID_HOME/build-tools/$BT/apksigner" sign --ks /tmp/lunikapp.p12 --ks-type PKCS12 --ks-key-alias lunikapp --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out /tmp/mon-budget.apk "$APK"
+            "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs /tmp/mon-budget.apk
+            echo "Signature lunikapp appliquée"
+          else
+            echo "Clé absente : application signée avec la clé de test"
+            cp "$APK" /tmp/mon-budget.apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: mon-budget-apk
-          path: /tmp/app/mon_budget/build/app/outputs/flutter-apk/app-release.apk
+          path: /tmp/mon-budget.apk
